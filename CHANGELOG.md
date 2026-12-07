@@ -1,0 +1,167 @@
+# Changelog
+
+Notable changes per release. Releases before 0.3.3 are described on the
+[releases page](https://github.com/crawlseo/crawlseo/releases).
+
+## 0.3.6 (2026-11-02)
+
+### Added
+
+- **Bing Webmaster data through `/api/v1` and the MCP** (#109).
+  `GET /api/v1/sites/{siteId}/bing/traffic` returns Bing's daily clicks,
+  impressions, pages crawled, indexed pages and crawl errors (`?days=` or
+  `?startDate=&endDate=`). `.../bing/keywords` and `.../bing/pages` return
+  the top queries and pages, summed over the weeks that end in the period
+  (Bing reports by week), with `&limit=`. The MCP tools are
+  `get_bing_traffic`, `get_bing_keywords` and `get_bing_pages`. Thanks to
+  @rafaferreira.
+- **Saved keywords through `/api/v1` and the MCP** (#110).
+  `GET /api/v1/sites/{siteId}/saved-keywords` and the MCP tool
+  `get_saved_keywords` return the saved keywords of a site, newest first,
+  with their notes and their Search Console clicks, impressions, average
+  position and CTR for the period (`?days=` or `?startDate=&endDate=`). A
+  saved keyword with no Search Console data in the period has `null` clicks,
+  impressions, position and CTR (shown as `-` in the MCP).
+  Thanks to @rafaferreira.
+- README: Telegram, Slack or Discord alerts through a webhook relay of your
+  own, with a small Node example for Telegram. See
+  [Alert webhooks](README.md#alert-webhooks).
+
+## 0.3.5 (2026-10-26)
+
+### Changed
+
+- **noindex pages are crawled but not scored** (#105). A page with `noindex`
+  or `none` in a `<meta name="robots">` or `<meta name="googlebot">` tag, or in
+  the `X-Robots-Tag` header (for all crawlers or `googlebot:`), has no issues
+  and does not count toward the health score, the issue counts or the content
+  average, in the app, in `/api/v1` and in the MCP tools. Its links are still
+  followed. Directives for other crawlers are ignored. A broken page is still
+  reported as broken.
+
+- Alerts are also checked after each crawl, so crawl alerts (low health, most
+  pages noindex) fire without waiting for the next sync.
+- README: the tagline says "Free and open source (MIT)." and the footer
+  "Self-hosted SEO tools should be free and open source. Your data stays on
+  your server."
+
+### Added
+
+- **Email alerts through your own SMTP server** (CRAW-58). Set `SMTP_HOST`,
+  `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM`,
+  and each user can turn on **Settings > Email alerts** with up to 5
+  addresses and send a test. The same alerts that reach the webhook are
+  emailed when they fire, in plain text and simple HTML with no tracking and
+  no links except to your instance. Sending is best effort: a temporary failure
+  (network error, timeout, SMTP 4xx) is retried, any failure is shown in
+  Settings, and none blocks a crawl, sync or alert evaluation. The SMTP login stays in the environment and is never stored,
+  returned, shown or logged. `ALERT_EMAILS_ENABLED=false` turns email off for
+  the instance. See [Alert emails](README.md#alert-emails).
+- **A warning when most pages are noindex** (#106). When at least 80% of a
+  crawl's fetched (2xx) pages are noindex, the crawl page and the site
+  overview say "<n> of <m> pages are noindex. If that is not intended, search
+  engines will drop them." with a link to those pages, so a score of 100 with
+  no issues no longer looks healthy. A new alert, **most pages are noindex**
+  (`NOINDEX_SITEWIDE`), sends the same to the webhook and email. `/api/v1`
+  crawl issues return it as `noindexWarning` (null otherwise), and the
+  `get_crawl_issues` MCP tool prints it.
+- The crawl page shows how many noindex pages a crawl found, and the crawled
+  pages table marks them and can be filtered to them. `/api/v1` crawl issues
+  and the `get_crawl_issues` MCP tool return the same count (`noindexPages`).
+- **`@crawlseo/mcp` 0.3.5**: `get_crawl_issues` prints the noindex count and
+  the site-wide noindex warning. Both fields are optional, so it still works
+  against an older instance.
+
+### Upgrading
+
+- A migration adds `noindexSource` and `xRobotsTag` to the `AuditPage` table;
+  it runs when the container starts. Crawls from before the upgrade keep
+  their score; the next crawl applies the new rule.
+- A migration adds `alertEmailTo` and `alertEmailEnabled` to the
+  `UserSettings` table and the `NOINDEX_SITEWIDE` alert type. Sites that
+  already have alerts get the new alert, on, at their next alert evaluation
+  or when the Alerts page is opened.
+- Email stays off until the operator sets `SMTP_HOST` and `SMTP_FROM` and a
+  user turns it on in Settings. The only new outbound host is the SMTP
+  server you set yourself.
+- Alert email recipients are not verified. On an instance with open sign-up,
+  any user can have your SMTP server send alert mail to an address they
+  enter. If you allow open sign-up, see
+  [Alert emails](README.md#alert-emails).
+
+## 0.3.4
+
+### Added
+
+- **A read-only MCP server on your instance.** AI agents can read your own
+  Search Console data, crawl issues, Core Web Vitals and opportunities from
+  your crawlseo instance. Tested end to end with Claude Code. Nine tools, none
+  of which writes, changes, queues or triggers anything. See
+  [MCP](README.md#mcp).
+- **Settings > MCP.** Turn MCP on or off for your account (off by default),
+  create access keys (shown once, stored hashed) and revoke them, with the
+  time each key was last used.
+- **`/mcp` on the instance:** MCP over streamable HTTP with
+  `Authorization: Bearer <key>`, and `/health`. A request without a key, with
+  a wrong or revoked key, or while MCP is off is refused.
+- **`@crawlseo/mcp`** (`packages/mcp`): the same MCP server as a package, over
+  stdio with `CRAWLSEO_URL` and `CRAWLSEO_API_KEY`, or over HTTP with `--http`.
+- **A read-only API, `/api/v1`,** that the MCP server reads through: the key
+  in use, sites, overview, keywords, pages and traffic (last N days or a date
+  range), crawls, crawl issues, vitals and opportunities. GET only, a key sees
+  its own account's sites only, `API_RATE_LIMIT_PER_MINUTE` per key across
+  `/mcp` and `/api/v1` (default 60).
+
+### Changed
+
+- The MCP server is read-only and no longer connects to the database: every
+  tool reads through `/api/v1` with a key. `run_crawl` and `get_crawl_status`
+  are removed; crawls start in the app or on the schedule. `list_crawls` is
+  new; keywords, pages and traffic take a date range.
+
+### Upgrading
+
+- The migrations that run when the container starts create the `AccessKey`
+  table and add `mcpEnabled` to the `UserSettings` table. Nothing to set.
+- MCP stays off until you turn it on in Settings > MCP, and while it is off
+  every key is refused.
+- A setup that ran `mcp/server.ts` with `DATABASE_URL` stops working: turn
+  MCP on, create a key, and connect again with one of the commands in
+  [MCP](README.md#mcp).
+- No new outbound hosts: the MCP talks only to your own instance.
+
+## 0.3.3
+
+### Added
+
+- **Settings > Schedule.** Each user sets how often their sites are crawled and
+  get a vitals check: the server default, off, or every 1, 3, 7, 14 or 28 days.
+  The `SCHEDULE_*` variables stay the default, and a type the server turns off
+  stays off for everyone. Scheduled crawls and vitals checks still need the
+  worker (Docker); Vercel cron is unchanged.
+- **Alert webhooks.** Settings > Alert webhook takes a URL of your own and a
+  signing secret. Fired alerts are sent as a JSON POST signed with
+  HMAC-SHA256 (`X-Crawlseo-Signature`), retried after about 1, 5, 25 and 60
+  minutes when the endpoint is down, and an alert that keeps firing is sent at
+  most once a day. Send test checks the endpoint before you save. See
+  [Alert webhooks](README.md#alert-webhooks).
+- `ALERT_WEBHOOKS_ENABLED=false` turns webhooks off for the instance, and
+  `ALERT_WEBHOOK_ALLOW_PRIVATE=true` lets them reach private networks (for a
+  receiver such as n8n next to crawlseo). By default webhooks go to public
+  addresses only, through the crawler's SSRF guard.
+- For forks: `enqueueJob(..., { unique: false })` queues a job outside the one
+  active job per type and site rule, and `followUps` may return a job with a
+  payload.
+
+### Changed
+
+- The Alerts page says when alerts are checked and links to the webhook
+  setting. Evaluate now also queues webhook deliveries.
+
+### Upgrading
+
+- A new table, `UserSettings`, is created by the migration that runs when the
+  container starts. Nothing to set: without any setting the schedule and
+  alerts work as in 0.3.2.
+- The webhook is the only new outbound request, and it goes only to the URL a
+  user sets. See "Your data stays yours" in the README.

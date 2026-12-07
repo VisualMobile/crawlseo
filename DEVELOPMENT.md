@@ -69,6 +69,8 @@ src/
 │   └── alerts/             # Alert logic
 ├── workers/                # Background jobs
 └── types/                  # TypeScript types
+packages/
+└── mcp/                    # @crawlseo/mcp, the read-only MCP server (also behind /mcp)
 ```
 
 ## Available Scripts
@@ -79,6 +81,24 @@ src/
 - `npm run lint` - Run ESLint
 - `npm run worker` - Run the worker process from source (set `DATABASE_URL`)
 - `npm run build:worker` - Bundle the worker to `dist/worker.cjs` (the Docker image runs it as `worker.cjs`)
+- `npm run mcp` - Run the MCP server from source over stdio (set `CRAWLSEO_URL` and `CRAWLSEO_API_KEY`)
+
+## The MCP package
+
+`packages/mcp` is `@crawlseo/mcp`: the MCP tools, the stdio and HTTP modes, and the streamable HTTP handler the app's `/mcp` route uses. It reads only through `/api/v1` and imports nothing from the app; `packages/mcp/src/tools.test.ts` checks that. It is not an npm workspace: it builds with the root `node_modules`, so run `npm ci` at the root first.
+
+```bash
+cd packages/mcp
+npm pack          # runs the build (prepack), writes crawlseo-mcp-<version>.tgz
+```
+
+Publishing (a maintainer):
+
+0. Register the `@crawlseo` org on npm before a release whose docs name `npx -y @crawlseo/mcp`, so nobody else can publish under that name and receive users' keys.
+1. Set `version` in `packages/mcp/package.json` to the release version.
+2. `npm ci` at the repository root, then in `packages/mcp`: `npm pack --dry-run` and check that the list is `LICENSE`, `README.md`, `dist/cli.js` and `package.json`.
+3. `npm publish` in `packages/mcp` (`publishConfig.access` is `public`; npm asks for your one-time password when 2FA is on).
+4. Check: `npx -y @crawlseo/mcp --version`.
 
 ## Database
 
@@ -230,6 +250,15 @@ kill -9 <PID>
 - `WORKER_MODE=inline` (the default) runs the queue in the app process; `npm run dev` does that too
 - The worker process: `WORKER_MODE=worker npm run worker` (with `DATABASE_URL` set), and `WORKER_MODE=off` for the app
 - The scheduler (`lib/jobs/scheduler.ts`) runs in whichever process runs the queue, at most one pass per 10 minutes across processes
+
+### Extending a fork
+A fork or a custom deployment plugs in its own code from one file, `extensions/index.ts`, instead of editing shared files. Upstream never changes that file, so merges stay clean. `registerExtensions()` runs once per process: in the Next.js server (`instrumentation.ts`) and the worker. From there:
+- `registerJobHandler` (`lib/jobs/handlers.ts`): a job type of its own
+- `registerSchedule` (`lib/jobs/scheduler.ts`): when to queue it per site, on an interval or with an `isDue` rule. A schedule with a built-in type replaces the built-in one
+- `registerScheduleFilter`: leave sites out of every schedule on a pass (if it throws, the pass schedules nothing)
+- `registerSchedulerTask`: short upkeep, once per scheduler pass across processes, after the pass has queued its jobs (also with `SCHEDULER_ENABLED=false`); the pass stops waiting for a task after 30 s
+- `setCrawlPolicy` (`lib/jobs/policy.ts`): whether a site may start a crawl now, for the crawl route and the scheduler alike
+- `setSitePolicy` (`lib/site-policy.ts`): whether a user may add a site or point one at another domain or property, plus hooks after a site is added or deleted
 
 ### GSC Data
 - Synced as a job

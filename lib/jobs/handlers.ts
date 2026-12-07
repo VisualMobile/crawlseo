@@ -1,12 +1,18 @@
 import type { Job, PrismaClient } from "@prisma/client";
 import { runSiteCrawl } from "@/lib/crawler/engine";
 import { ACTIVE_CRAWL_STATUSES, INTERRUPTED_MESSAGE, trackRunningCrawl } from "@/lib/crawler/lifecycle";
-import { evaluateAlertsForUser } from "@/lib/alerts/evaluate";
+import { ensureDefaultAlerts, evaluateAlertsForUser } from "@/lib/alerts/evaluate";
 import { BingKeyMissingError } from "@/lib/bing/bing-client";
 import { ReauthRequiredError } from "@/lib/google";
 import { runGSCSync } from "@/lib/workers/gsc-sync";
 import { syncBingDataForSite } from "@/lib/workers/bing-sync";
 import { syncVitalsForSite } from "@/lib/workers/vitals-sync";
+import { emailAvailable } from "@/lib/email/config";
+import { alertEmail } from "@/lib/email/messages";
+import { sendEmail } from "@/lib/email/send";
+import { getAlertEmail, getWebhook } from "@/lib/user-settings";
+import { webhooksEnabled } from "@/lib/webhooks/config";
+import { alertPayload, firesToDeliver, sendWebhook, type AlertDelivery } from "@/lib/webhooks/deliver";
 import { clampMaxPages } from "./policy";
 import { isPermanentJobError, JobError, JobLostError, type JobClass, type JobHandler } from "./types";
 
@@ -49,6 +55,8 @@ export const VITALS_JOB = "vitals";
 export const GSC_SYNC_JOB = "gsc-sync";
 export const BING_SYNC_JOB = "bing-sync";
 export const ALERTS_EVALUATE_JOB = "alerts-evaluate";
+export const ALERT_WEBHOOK_JOB = "alert-webhook";
+export const ALERT_EMAIL_JOB = "alert-email";
 
 /** The job's site, or a permanent failure when it is gone. */
 async function siteOf(db: PrismaClient, job: Job) {
@@ -86,6 +94,8 @@ const crawlHandler: JobHandler = {
   maxAttempts: 2,
   isPermanent: () => true,
   stopOnShutdown: true,
+  // A crawl can raise or clear a crawl alert (health, most pages noindex).
+  followUps: () => [ALERTS_EVALUATE_JOB],
   async run({ db, job, workerId, signal, deadline }) {
     const site = await siteOf(db, job);
     const maxPages = clampMaxPages((job.payload as { maxPages?: unknown } | null)?.maxPages);
@@ -199,15 +209,114 @@ const bingSyncHandler: JobHandler = {
   },
 };
 
+/** Whether the user's alerts go to a webhook: webhooks on for this server and a webhook set in Settings. */
+export async function hasAlertWebhook(db: PrismaClient, userId: string): Promise<boolean> {
+  return webhooksEnabled() && (await getWebhook(db, userId)) !== null;
+}
+
+/** Whether the user's alerts are emailed: email set up and on for this server, and on in Settings with an address. */
+export async function hasAlertEmail(db: PrismaClient, userId: string): Promise<boolean> {
+  if (!emailAvailable()) return false;
+  const settings = await getAlertEmail(db, userId);
+  return settings.enabled && settings.recipients.length > 0;
+}
+
+type EvaluateResult = { fires?: AlertDelivery["fires"]; firedAt?: string; webhook?: boolean; email?: boolean };
+
 const alertsEvaluateHandler: JobHandler = {
   type: ALERTS_EVALUATE_JOB,
   class: "SHORT",
   maxAttempts: 3,
   isPermanent: isPermanentJobError,
+  // The alerts that fired go to the user's webhook and email, each as one delivery, a job of its own.
+  followUps: (_job, result) => {
+    const r = result as EvaluateResult | undefined;
+    if (!r?.fires?.length || !r.firedAt) return [];
+    const fires = firesToDeliver(r.fires, new Date(r.firedAt));
+    if (fires.length === 0) return [];
+    const payload = { fires, firedAt: r.firedAt };
+    return [
+      ...(r.webhook ? [{ type: ALERT_WEBHOOK_JOB, payload, unique: false }] : []),
+      ...(r.email ? [{ type: ALERT_EMAIL_JOB, payload, unique: false }] : []),
+    ];
+  },
   async run({ db, job }) {
     const site = await siteOf(db, job);
+    // Looked up first: a failure here retries the job before any alert is stamped as fired.
+    const [webhook, email] = await Promise.all([hasAlertWebhook(db, site.userId), hasAlertEmail(db, site.userId)]);
+    // An alert type added in a release reaches sites that already have alerts.
+    await ensureDefaultAlerts(site.userId, site.id, { newTypesOnly: true });
     const fires = await evaluateAlertsForUser(site.userId, { siteId: site.id });
-    return { fired: fires.length, fires };
+    const fired = fires.length > 0;
+    return { fired: fires.length, fires, firedAt: new Date().toISOString(), webhook: webhook && fired, email: email && fired };
+  },
+};
+
+/**
+ * One webhook delivery: the alerts of one evaluation of one site. A failure a
+ * retry can fix (network error, timeout, HTTP 408, 425, 429 or 5xx) is retried
+ * with the queue's backoff, 1, 5, 25 and 60 minutes; any other answer fails
+ * the delivery at once. The URL and secret are read on every attempt, so a
+ * fixed URL applies to deliveries still waiting.
+ */
+const alertWebhookHandler: JobHandler = {
+  type: ALERT_WEBHOOK_JOB,
+  class: "SHORT",
+  maxAttempts: 5,
+  isPermanent: isPermanentJobError,
+  async run({ db, job }) {
+    const site = await siteOf(db, job);
+    if (!webhooksEnabled()) {
+      throw new JobError("Alert webhooks are turned off on this server", { code: "WEBHOOKS_OFF", permanent: true });
+    }
+    const webhook = await getWebhook(db, site.userId);
+    if (!webhook) throw new JobError("No webhook is set in Settings", { code: "NOT_CONFIGURED", permanent: true });
+    const delivery = job.payload as AlertDelivery | null;
+    if (!Array.isArray(delivery?.fires) || delivery.fires.length === 0) {
+      throw new JobError("The delivery has no alerts", { code: "EMPTY", permanent: true });
+    }
+    const result = await sendWebhook(webhook.url, webhook.secret, "alert.fired", alertPayload(job.id, delivery));
+    if (!result.ok) {
+      throw new JobError(result.error, {
+        code: result.status ? `HTTP_${result.status}` : "UNREACHABLE",
+        permanent: !result.retryable,
+      });
+    }
+    return { status: result.status, alerts: delivery.fires.length };
+  },
+};
+
+/**
+ * One alert email: the alerts of one evaluation of one site, to the
+ * addresses in Settings. Best effort: a failure a retry can fix (network
+ * error, timeout, SMTP 4xx) is retried with the queue's backoff, any other
+ * fails at once; either way it is logged without the SMTP login and shown in
+ * Settings, and nothing else waits on it.
+ */
+const alertEmailHandler: JobHandler = {
+  type: ALERT_EMAIL_JOB,
+  class: "SHORT",
+  maxAttempts: 3,
+  isPermanent: isPermanentJobError,
+  async run({ db, job }) {
+    const site = await siteOf(db, job);
+    if (!emailAvailable()) {
+      throw new JobError("Alert emails are turned off or not set up on this server", { code: "EMAIL_OFF", permanent: true });
+    }
+    const settings = await getAlertEmail(db, site.userId);
+    if (!settings.enabled || settings.recipients.length === 0) {
+      throw new JobError("Alert emails are off in Settings", { code: "NOT_CONFIGURED", permanent: true });
+    }
+    const delivery = job.payload as AlertDelivery | null;
+    if (!Array.isArray(delivery?.fires) || delivery.fires.length === 0) {
+      throw new JobError("The email has no alerts", { code: "EMPTY", permanent: true });
+    }
+    if (delivery.fires.some((f) => typeof f?.message !== "string" || typeof f?.siteId !== "string")) {
+      throw new JobError("The email has a malformed alert", { code: "EMPTY", permanent: true });
+    }
+    const result = await sendEmail(alertEmail(settings.recipients, delivery));
+    if (!result.ok) throw new JobError(result.error, { code: "SMTP", permanent: !result.retryable });
+    return { recipients: settings.recipients.length, alerts: delivery.fires.length };
   },
 };
 
@@ -217,6 +326,8 @@ export const BUILT_IN_JOB_HANDLERS: readonly JobHandler[] = [
   gscSyncHandler,
   bingSyncHandler,
   alertsEvaluateHandler,
+  alertWebhookHandler,
+  alertEmailHandler,
 ];
 
 for (const handler of BUILT_IN_JOB_HANDLERS) {

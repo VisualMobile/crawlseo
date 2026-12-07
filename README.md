@@ -9,7 +9,7 @@
 
 ### Open-source SEO monitoring for founders, not SEO specialists
 
-Google Search Console, a site crawler, Core Web Vitals and an MCP server in one self-hosted dashboard. Free forever.
+Google Search Console, a site crawler, Core Web Vitals and an MCP server in one self-hosted dashboard. Free and open source (MIT).
 
 [![GitHub stars](https://img.shields.io/github/stars/crawlseo/crawlseo?style=flat-square)](https://github.com/crawlseo/crawlseo/stargazers)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
@@ -26,19 +26,17 @@ Google Search Console, a site crawler, Core Web Vitals and an MCP server in one 
 
 ## Why crawlseo?
 
-| | crawlseo | OpenSEO | Ahrefs | Semrush | Moz |
-|---|:---:|:---:|:---:|:---:|:---:|
-| **Price** | **Free** | $10/mo | €119/mo | $139/mo | $49/mo |
-| **Self-hosted** | ✅ | ✅ | ❌ | ❌ | ❌ |
-| **GSC integration** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Site crawler** | ✅ (2000 pages) | ✅ | ✅ | ✅ | ✅ |
-| **Core Web Vitals** | ✅ | ❌ | ❌ | ✅ | ❌ |
-| **MCP Server** | ✅ (10 tools) | ✅ (24 tools) | ❌ | ❌ | ❌ |
-| **AI agent ready** | ✅ | ✅ | ❌ | ❌ | ❌ |
-| **Keyword Research** | ✅ (BYOK) | ✅ | ✅ | ✅ | ✅ |
-| **Backlinks** | ✅ (BYOK) | ✅ | ✅ | ✅ | ✅ |
-| **Open source** | ✅ MIT | ✅ | ❌ | ❌ | ❌ |
-| **Your data stays yours** | ✅ | ✅ | ❌ | ❌ | ❌ |
+| | crawlseo |
+|---|---|
+| **Price** | Free and open source (MIT) |
+| **Self-hosted** | ✅ Runs on your server, with Docker Compose or manually |
+| **Database** | On your machine (your own PostgreSQL) |
+| **GSC integration** | ✅ |
+| **Site crawler** | ✅ Up to 2,000 pages per crawl by default (`CRAWL_MAX_PAGES`) |
+| **Core Web Vitals** | ✅ |
+| **MCP server** | ✅ Read-only: no tool writes, changes, queues or triggers anything |
+| **Keyword research** | ✅ (BYOK) |
+| **Backlinks** | ✅ (BYOK) |
 
 > **BYOK** = Bring Your Own Key. Keyword research and backlink data use DataForSEO (optional). Google Autocomplete suggestions work as a free fallback.
 
@@ -52,16 +50,18 @@ The app talks to outside services only in these cases:
 
 | Destination | When | What is sent | How to turn it off |
 |---|---|---|---|
-| Google (sign-in, Search Console, PageSpeed Insights) | When you sign in, connect Google, add a site or sync, run a vitals or index status check, or disconnect Google. Also on the schedule: a GSC sync per site each day and a vitals check per site each week | Requests for your own properties and pages | Don't run syncs, vitals or index status checks, or disconnect Google in Settings > Connections. For the schedule: `SCHEDULE_GSC_SYNC_HOURS=0`, `SCHEDULE_VITALS_DAYS=0` or `SCHEDULER_ENABLED=false` |
+| Google (sign-in, Search Console, PageSpeed Insights) | When you sign in, connect Google, add a site or sync, run a vitals or index status check, inspect a URL through `/api/v1` or the MCP, or disconnect Google. Also on the schedule: a GSC sync per site each day and a vitals check per site each week, or as often as you set in Settings > Schedule | Requests for your own properties and pages | Don't run syncs, vitals or index status checks or URL inspections, or disconnect Google in Settings > Connections. For the schedule: vitals checks Off in Settings > Schedule, `SCHEDULE_GSC_SYNC_HOURS=0`, `SCHEDULE_VITALS_DAYS=0` or `SCHEDULER_ENABLED=false` |
 | Bing Webmaster Tools | Only if you add your own Bing API key; then also a sync per site each day | Requests for your own Bing sites | Remove the key in Settings > Connections, or `SCHEDULE_BING_SYNC_HOURS=0` |
 | DataForSEO | Only if you add your own DataForSEO key | The keyword and domain queries you run | Remove the key in Settings > Connections |
 | Google autocomplete | Keyword suggestions when DataForSEO is not set up | The seed keyword you typed | Don't use keyword suggestions |
-| Sites you crawl | When you start a crawl, and on the schedule a crawl of each site each week (Docker) | Normal HTTP requests from your server, to the site and to the addresses its redirects point to | Don't start a crawl; `SCHEDULE_CRAWL_DAYS=0` or `SCHEDULER_ENABLED=false` for the schedule |
+| Sites you crawl | When you start a crawl, and on the schedule a crawl of each site each week, or as often as you set in Settings > Schedule (Docker) | Normal HTTP requests from your server, to the site and to the addresses its redirects point to | Don't start a crawl; for the schedule: crawls Off in Settings > Schedule, `SCHEDULE_CRAWL_DAYS=0` or `SCHEDULER_ENABLED=false` |
+| Your alert webhook | Only if you set a webhook URL in Settings > Alert webhook: when alerts fire, and when you click Send test | A signed JSON POST with the alerts that fired (type, message, site id and domain), to your own URL only | Remove the webhook in Settings; `ALERT_WEBHOOKS_ENABLED=false` turns webhooks off for the whole instance |
+| Your SMTP server | Only if the operator sets `SMTP_HOST` and `SMTP_FROM` and you turn on Settings > Email alerts: when alerts fire, and when you click Send test | An email with the alerts that fired (type, message and domain, plain text and simple HTML, no tracking, links only to this instance), through the SMTP server the operator set, to the addresses you entered | Turn off Email alerts in Settings; `ALERT_EMAILS_ENABLED=false` or no `SMTP_HOST` turns email off for the whole instance |
 | GitHub releases API | Once a day | A request for the latest crawlseo release. No data about you or your instance. GitHub sees your server's IP address | `CRAWLSEO_UPDATE_CHECK=false` |
 
-Nothing else leaves your server. Alerts are shown in the app only.
+Nothing else leaves your server. Alerts are shown in the app, sent to your webhook if you set one, and emailed through the operator's own SMTP server if you turn that on. Nothing goes through a crawlseo service.
 
-The hosts behind these rows are `accounts.google.com`, `oauth2.googleapis.com`, `www.googleapis.com`, `searchconsole.googleapis.com`, `ssl.bing.com`, `api.dataforseo.com`, `suggestqueries.google.com` and `api.github.com`. The list the tests check new code against is [`outbound-hosts.json`](outbound-hosts.json). Your Google profile picture, if you have one, is loaded by your browser from Google, not by the server.
+The hosts behind these rows are `accounts.google.com`, `oauth2.googleapis.com`, `www.googleapis.com`, `searchconsole.googleapis.com`, `ssl.bing.com`, `api.dataforseo.com`, `suggestqueries.google.com` and `api.github.com`, plus the sites you crawl, the webhook URL you set yourself and the SMTP server the operator sets in `SMTP_HOST`. The list the tests check new code against is [`outbound-hosts.json`](outbound-hosts.json). Your Google profile picture, if you have one, is loaded by your browser from Google, not by the server.
 
 ## Features
 
@@ -81,6 +81,8 @@ Crawl up to 2,000 pages by default (`CRAWL_MAX_PAGES` sets the server's limit) w
 
 The crawler (`CrawlSEOBot/1.0 (+https://crawlseo.cloud/bot)`) follows robots.txt per RFC 9309: each host (the bare domain and www included) is checked against its own robots.txt, redirect targets are checked before they are followed, a robots.txt that answers 429 or 5xx, times out or fails with a network error skips that host, and Crawl-delay is honoured. The crawl page lists what robots.txt kept it from.
 
+Pages marked noindex are crawled but not scored. A page counts as noindex when a `<meta name="robots">` or `<meta name="googlebot">` tag, or the `X-Robots-Tag` response header (for all crawlers or `googlebot:`), says `noindex` or `none`; directives for other crawlers are ignored, and when the tag and the header disagree, noindex wins. Its links are still followed (`noindex, follow` is common), but it has no issues and does not count toward the health score, the issue counts or the content average, in the app, in `/api/v1` and in the MCP tools. The crawl page shows how many there were and a noindex filter on the crawled pages, so an accidental noindex is easy to spot. A broken page is still reported as broken, noindex or not. Crawls from before this change keep the score they were given.
+
 <p align="center">
   <img src="docs/screenshots/audit.png" alt="Crawl / Audit" width="800" />
   <br />
@@ -89,7 +91,7 @@ The crawler (`CrawlSEOBot/1.0 (+https://crawlseo.cloud/bot)`) follows robots.txt
 
 ### 🤖 MCP server: AI agent integration
 
-10 tools for Claude Code, Claude Desktop, and Cursor. Query your SEO data, run crawls, and find opportunities without leaving the terminal.
+9 read-only tools for AI agents such as Claude Code, over HTTP at `/mcp` or over stdio, with access keys from Settings. Query your Search Console data, crawl issues, Core Web Vitals and opportunities without leaving the terminal. See [MCP](#mcp).
 
 <p align="center">
   <img src="docs/screenshots/mcp.png" alt="AI & MCP" width="800" />
@@ -106,7 +108,7 @@ The crawler (`CrawlSEOBot/1.0 (+https://crawlseo.cloud/bot)`) follows robots.txt
 | 🔗 | **Backlinks** | Backlink profile, referring domains, anchor text, dofollow/nofollow analysis |
 | 📊 | **Rank Tracking** | Historical position snapshots with saved keywords and notes |
 | 💡 | **SEO Opportunities** | Striking distance keywords, low CTR, content decay, cannibalization detection |
-| 🔔 | **Alerts** | Traffic drops, position drops, low crawl health and degraded vitals. Checked when you press Evaluate now on the Alerts page and shown in the app; nothing is sent by email or chat yet |
+| 🔔 | **Alerts** | Traffic drops, position drops, low crawl health, sites that are mostly noindex and degraded vitals. Checked after each sync and crawl and when you press Evaluate now, shown in the app, and sent to your [webhook](#alert-webhooks) and [email](#alert-emails) if you set them up |
 | 📥 | **CSV Export** | Export keywords and pages data for offline analysis |
 
 GSC sync, crawls and Core Web Vitals checks run when you start them in the app. There is no built-in schedule yet.
@@ -141,34 +143,56 @@ Required scopes: `openid`, `email`, `profile`, `https://www.googleapis.com/auth/
 
 </details>
 
-## MCP server: AI agent integration
+## MCP
 
-crawlseo includes a Model Context Protocol server so AI agents can query your SEO data directly.
+crawlseo has an MCP (Model Context Protocol) server, so an AI agent such as Claude Code can read your SEO data.
 
-Add to your Claude Code settings (`.claude/settings.json`):
+**The MCP is read-only.** Its tools read your data and nothing else: no tool writes, changes, queues or triggers anything. There is no `run_crawl` and no sync; crawls and syncs start in the app or on the schedule. Every tool reads through your instance's API (`/api/v1`) with an access key, never from the database, and a key sees the sites of its own account only.
 
-```json
-{
-  "mcpServers": {
-    "crawlseo": {
-      "command": "npx",
-      "args": ["tsx", "mcp/server.ts"],
-      "cwd": "/path/to/crawlseo"
-    }
-  }
-}
+### Create a key
+
+1. Open **Settings > MCP** in crawlseo and choose **Turn on**. MCP is off until you do, and while it is off every key is refused.
+2. Give the key a name and choose **Create key**. Copy the key: it is stored hashed and shown only once.
+3. The list shows when each key was last used. **Revoke** stops a key at once.
+
+### Connect Claude Code
+
+Over HTTP, to your instance's `/mcp` endpoint:
+
+```bash
+claude mcp add --transport http crawlseo https://seo.example.com/mcp --header "Authorization: Bearer <key>"
 ```
 
-**10 tools available:**
+Or over stdio with the `@crawlseo/mcp` package, against your instance:
 
-| Category | Tools |
+```bash
+claude mcp add crawlseo -e CRAWLSEO_URL=http://localhost:3000 -e CRAWLSEO_API_KEY=<key> -- npx -y @crawlseo/mcp
+```
+
+Replace `https://seo.example.com` and `http://localhost:3000` with your instance's address. `/mcp` refuses a request without a key, with a wrong key or with a revoked key (401), and every key while MCP is off for that account (403). `/health` answers without a key. Each key may make `API_RATE_LIMIT_PER_MINUTE` requests a minute to `/mcp` and `/api/v1` together (default 60); a tool call counts once. The package also has an HTTP mode; see [`packages/mcp`](packages/mcp/README.md).
+
+Tested end to end with Claude Code.
+
+### Tools
+
+| Tool | What it reads |
 |---|---|
-| **Sites** | `list_sites`, `get_site_overview` |
-| **Keywords & Pages** | `get_keywords`, `get_pages`, `get_traffic` |
-| **Crawl & Audit** | `run_crawl`, `get_crawl_status`, `get_crawl_issues` |
-| **Performance** | `get_vitals`, `get_opportunities` |
+| `list_sites` | Your sites with their IDs, Search Console and Bing Webmaster properties |
+| `get_site_overview` | Clicks, impressions, position and CTR over 28 days against the 28 before, the latest crawl and vitals |
+| `get_keywords` | Top Search Console queries, for the last N days or a date range |
+| `get_pages` | Top pages, for the last N days or a date range |
+| `get_traffic` | Daily clicks and impressions, for the last N days or a date range |
+| `list_crawls` | The latest crawls with status, pages, issues and health score |
+| `get_crawl_issues` | Issues of a crawl (the latest completed one by default), by severity |
+| `get_vitals` | Core Web Vitals reports: performance score, LCP, CLS, INP, TTFB |
+| `get_opportunities` | Striking distance, low CTR, content decay and cannibalization |
+| `get_bing_traffic` | Bing daily clicks, impressions and pages crawled, with Bing's indexed-page and crawl-error counts per day |
+| `get_bing_keywords` | Top Bing queries, summed over the weeks that end in the period (Bing reports by week) |
+| `get_bing_pages` | Top pages in Bing, summed the same way |
+| `get_saved_keywords` | Your saved keywords with their notes and Search Console totals, for the last N days or a date range |
+| `inspect_url` | Google's URL Inspection of one page, asked of Google live: verdict and coverage, last crawl, fetch and robots.txt state, canonicals, sitemaps and referring pages |
 
-Works with Claude Code, Claude Desktop, and Cursor. See [`mcp/README.md`](mcp/README.md) for full setup guide.
+The MCP talks only to your own instance, so it adds no outside service to [Your data stays yours](#your-data-stays-yours). `inspect_url` (and `GET /api/v1/sites/{siteId}/url-inspection?url=`) has your instance ask Google's URL Inspection API about that one URL (the Google row in that table); the result is not stored, and each call counts toward Google's URL Inspection quota for the property.
 
 ## Tech Stack
 
@@ -213,7 +237,7 @@ Image tags:
 | Tag | What it is |
 |---|---|
 | `latest` | The latest release. Moves only when a version is tagged. |
-| `0.3.1`, `0.3` | A release, and the newest patch of a minor version. |
+| `0.3.6`, `0.3` | A release, and the newest patch of a minor version. |
 | `edge` | The latest build of `main`, ahead of the last release. |
 | `sha-<commit>` | One exact build, for main pushes and releases. |
 
@@ -221,7 +245,7 @@ To pin a release, follow `main`, or use an image from a fork, set
 `CRAWLSEO_IMAGE` in `.env`:
 
 ```bash
-CRAWLSEO_IMAGE=ghcr.io/crawlseo/crawlseo:0.3.1
+CRAWLSEO_IMAGE=ghcr.io/crawlseo/crawlseo:0.3.6
 ```
 
 To build locally instead, build the same image name before starting Compose:
@@ -297,9 +321,6 @@ when a job is queued, running or waiting to retry.
 | One container, or `npm start` | `inline` (the default): the app runs them | none |
 | Vercel | `inline`: see [Vercel](#vercel) | none |
 
-The MCP server queues crawls too. When no worker and no app in inline mode is
-running jobs, it runs the crawl itself; keep it running until the crawl is done.
-
 An install upgraded from 0.2.x with its old `docker-compose.yml` keeps working
 without changes: the app has no `WORKER_MODE`, so it runs the jobs itself, as
 it ran crawls before. To move to the worker, take the `worker` service and the
@@ -321,6 +342,188 @@ sooner than a week after the site's last crawl or check, so none of these
 crawls every site at once. Set the intervals with the `SCHEDULE_*` variables (0 turns
 one off), or turn the schedule off with `SCHEDULER_ENABLED=false`; the buttons
 keep working either way.
+
+Each user can change the crawl and vitals intervals of their own sites in
+**Settings > Schedule**: the server default, off, or every 1, 3, 7, 14 or 28
+days. A change applies from the next scheduling pass (within 10 minutes),
+measured from the site's last crawl or check. The `SCHEDULE_*` values are the
+default for everyone who sets nothing, and a type the server turns off
+(`SCHEDULE_CRAWL_DAYS=0`, `SCHEDULE_VITALS_DAYS=0` or `SCHEDULER_ENABLED=false`)
+stays off whatever a user set. Scheduled crawls and vitals checks need the
+worker or an app in inline mode, so on Vercel these settings apply only when a
+worker is connected to the same database.
+
+### Alert webhooks
+
+Alerts are checked after each GSC or Bing sync, after each crawl and when you
+click Evaluate now on a site's Alerts page. To get the ones that fire outside the app, set a
+webhook in **Settings > Alert webhook**: a URL of your own (n8n, Zapier, Make, a
+small script) and a signing secret of at least 16 characters (Generate makes
+one; copy it before you save, it is not shown again). **Send test** sends one
+`test` event with the values in the form and shows what your endpoint answered.
+
+Each delivery is a JSON POST:
+
+```json
+{
+  "event": "alert.fired",
+  "id": "cmh0c9x2k0001",
+  "firedAt": "2026-10-19T05:02:11.000Z",
+  "site": { "id": "cmgz...", "domain": "example.com" },
+  "alerts": [
+    {
+      "id": "cmgy...",
+      "type": "TRAFFIC_DROP",
+      "message": "Traffic drop on example.com: clicks -34.2% vs prior week",
+      "previousFiredAt": null
+    }
+  ],
+  "url": "https://seo.example.com/sites/cmgz.../alerts",
+  "crawlseo": { "version": "0.3.6" }
+}
+```
+
+`url` is set when `NEXTAUTH_URL` is. All alerts of one site from one
+evaluation come in one delivery. An alert that keeps firing (a traffic drop
+lasts days) is sent again at most once a day.
+
+Headers:
+
+| Header | Value |
+|---|---|
+| `X-Crawlseo-Event` | `alert.fired` or `test` |
+| `X-Crawlseo-Delivery` | The delivery id, the same on every retry: use it to drop duplicates |
+| `X-Crawlseo-Timestamp` | Unix time in seconds when this attempt was signed |
+| `X-Crawlseo-Signature` | `sha256=` and the hex HMAC-SHA256 of `<timestamp>.<raw body>` with your secret |
+
+To verify a delivery, compute the HMAC over the raw body before parsing it,
+compare in constant time and refuse old timestamps:
+
+```js
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+function verify(rawBody, headers, secret) {
+  const timestamp = headers["x-crawlseo-timestamp"];
+  const expected = "sha256=" + createHmac("sha256", secret).update(`${timestamp}.${rawBody}`).digest("hex");
+  const given = Buffer.from(headers["x-crawlseo-signature"] ?? "");
+  const fresh = Math.abs(Date.now() / 1000 - Number(timestamp)) < 300;
+  return fresh && given.length === expected.length && timingSafeEqual(given, Buffer.from(expected));
+}
+```
+
+Answer with any 2xx status. A network error, a timeout (10 s), or HTTP 408,
+425, 429 or 5xx is retried after about 1, 5, 25 and 60 minutes; after the
+fifth attempt the delivery fails. Any other status fails it at once, and
+redirects are not followed (set the final URL). Settings shows the last
+delivery and its error. On Vercel a failed delivery is retried in the same
+request after 2, 10 and 30 seconds, then at the next cron run.
+
+**Telegram, Slack, Discord.** crawlseo has no built-in chat integrations.
+Point the webhook at a relay of your own (n8n, Make, Zapier or a small script)
+that verifies the signature as above and forwards the alert text to your chat.
+In n8n that is a Webhook node, a Code node that checks the signature, and a
+Telegram, Slack or Discord node. A minimal Node script for Telegram, with your
+own bot token and chat id in the environment:
+
+```js
+// relay.mjs: crawlseo alert webhook -> Telegram. Node 18+, no dependencies.
+import { createServer } from "node:http";
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+const { WEBHOOK_SECRET, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, PORT = "8787" } = process.env;
+if (!WEBHOOK_SECRET || !TELEGRAM_BOT_TOKEN || !TELEGRAM_CHAT_ID) throw new Error("Set WEBHOOK_SECRET, TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID");
+
+function verify(rawBody, headers) {
+  const timestamp = headers["x-crawlseo-timestamp"];
+  const expected = "sha256=" + createHmac("sha256", WEBHOOK_SECRET).update(`${timestamp}.${rawBody}`).digest("hex");
+  const given = Buffer.from(headers["x-crawlseo-signature"] ?? "");
+  const fresh = Math.abs(Date.now() / 1000 - Number(timestamp)) < 300;
+  return fresh && given.length === expected.length && timingSafeEqual(given, Buffer.from(expected));
+}
+
+createServer(async (req, res) => {
+  try {
+    if (req.method !== "POST" || !(Number(req.headers["content-length"]) < 1e6)) return res.writeHead(400).end();
+    const chunks = []; for await (const chunk of req) chunks.push(chunk);
+    const raw = Buffer.concat(chunks).toString("utf8");
+    if (!verify(raw, req.headers)) return res.writeHead(401).end();
+    const p = JSON.parse(raw);
+    const lines = p.event === "test" ? [p.message] : Array.isArray(p.alerts) ? p.alerts.map((a) => a.message) : [];
+    if (!lines.length) return res.writeHead(204).end(); // an event this relay does not forward
+    const text = [...lines, p.url].filter(Boolean).join("\n").slice(0, 4096);
+    const sent = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, text }), signal: AbortSignal.timeout(8000) }).then((r) => r.ok, () => false);
+    res.writeHead(sent ? 200 : 502).end(); // 502: crawlseo retries later
+  } catch { if (!res.headersSent) res.writeHead(400).end(); } // bad JSON or a broken request: never crash
+}).listen(Number(PORT));
+```
+
+Run it with `WEBHOOK_SECRET`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` set,
+behind HTTPS, and set its URL in **Settings > Alert webhook**. For Slack or
+Discord, post the same text to an incoming webhook URL instead (`{ text }`
+for Slack, `{ content }` for Discord, which takes at most 2000 characters). A relay on your own network needs
+`ALERT_WEBHOOK_ALLOW_PRIVATE=true` (see below).
+
+**Where webhooks may go.** The URL is checked with the same guard as the
+crawler, on save and again on every connection, so a name that resolves to a
+private, loopback, link-local or reserved address is refused, also when its
+DNS answer changes later. For a receiver on your own network, such as n8n in
+the same Docker network (`http://n8n:5678/webhook/...`), the operator sets
+`ALERT_WEBHOOK_ALLOW_PRIVATE=true`. That allows 10/8, 172.16/12, 192.168/16,
+100.64/10, loopback and fc00::/7; link-local addresses (including the cloud
+metadata address 169.254.169.254) and reserved ranges stay blocked. It is a
+server setting, not a per-user one, so on a shared instance users cannot reach
+the server's network unless you allow it. `ALERT_WEBHOOKS_ENABLED=false` turns
+webhooks off for the instance.
+
+### Alert emails
+
+The same alerts that reach the webhook can be emailed, through an SMTP server
+the operator of the instance sets up. crawlseo sends no email through any
+service of its own: without SMTP settings, nothing is emailed.
+
+The operator sets these in the environment (`.env` with Docker) and restarts
+the app:
+
+```bash
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587          # default 587, or 465 with SMTP_SECURE=true
+SMTP_SECURE=false      # true: TLS from the start (port 465); false: STARTTLS when offered
+SMTP_USER=alerts@example.com
+SMTP_PASSWORD=your-smtp-password
+SMTP_FROM="crawlseo <alerts@example.com>"
+```
+
+`SMTP_HOST` and `SMTP_FROM` are required; leave `SMTP_USER` out for a server
+that takes mail without a login. Any SMTP server works: your mail provider's,
+a transactional email service or a relay on your own network. Many providers
+want an app password or an API key as `SMTP_PASSWORD` rather than your account
+password, and a sender address on a domain they verified; their SMTP
+documentation names the host, port and TLS mode. The login stays in the
+environment: it is never stored in the database, never returned by an API,
+never shown in Settings and never logged (errors are shown without it).
+
+Each user then opens **Settings > Email alerts**, enters up to 5 addresses,
+turns on **Email fired alerts** and saves. **Send test** sends one test
+email to the addresses in the form and shows the SMTP server's answer.
+
+**Recipients are not verified.** On an instance with open sign-up, any user
+can have your SMTP server send alert emails, and up to 5 test emails per 10
+minutes (counted per app process, each to up to 5 addresses), to any address
+they enter. If you allow open sign-up, know that mail sent this way goes out
+under your SMTP account and sender address. `DISABLE_REGISTRATION=true` stops
+new accounts from doing so (accounts that already signed in keep their
+access); `ALERT_EMAILS_ENABLED=false` turns email off for everyone.
+
+All alerts of one site from one evaluation come in one email, plain text plus
+simple HTML, with no tracking pixel, no remote image and no link except to
+this instance (when `NEXTAUTH_URL` is set). An alert that keeps firing is
+emailed again at most once a day, as with webhooks. Sending is best effort
+and never holds up a crawl, a sync or an alert evaluation: a network error, a
+timeout (10 s for each step: DNS, connect, greeting, each answer) or a temporary SMTP answer (4xx) is retried after about 1 and
+5 minutes (on Vercel within the request, then at the next cron run), any
+other failure ends it at once, and Settings shows the last
+email and its error. `ALERT_EMAILS_ENABLED=false` turns alert emails off for
+the instance.
 
 ### Vercel
 
@@ -361,7 +564,8 @@ There is no long-running process on Vercel, so:
 | `CRAWLSEO_HIDE_CLOUD_PROMO` | No | Set to `true` to remove the crawlseo.cloud card from the sidebar |
 | `CRAWLSEO_UPDATE_CHECK` | No | Set to `false` to turn off the daily update check: no request to GitHub is made and the sidebar shows no update notice |
 | `CRAWL_MAX_MINUTES` | No | Time limit of one crawl in minutes (default `30`). A host whose Crawl-delay does not fit in it is stopped early, with a message on the crawl page |
-| `CRAWL_MAX_PAGES` | No | Most pages one crawl may fetch (default `2000`). The server applies it to every crawl, from the web app and from MCP, whatever page count the request asks for |
+| `CRAWL_MAX_PAGES` | No | Most pages one crawl may fetch (default `2000`). The server applies it to every crawl, from the web app and from the schedule, whatever page count the request asks for |
+| `API_RATE_LIMIT_PER_MINUTE` | No | Requests per minute one access key may make to `/mcp` and the read-only API (`/api/v1`) together (default `60`). Counted per process |
 | `WORKER_MODE` | No | Who runs queued jobs: `inline` (default, the app process), `off` (this process only queues), `worker` (the worker process). See [Background jobs](#background-jobs) |
 | `WORKER_LONG_CONCURRENCY` | No | Crawls and vitals checks one process runs at once (default `1`) |
 | `WORKER_SHORT_CONCURRENCY` | No | Syncs and alert evaluations one process runs at once (default `2`) |
@@ -372,8 +576,17 @@ There is no long-running process on Vercel, so:
 | `SCHEDULER_ENABLED` | No | Set to `false` to stop all scheduled jobs. Buttons keep working |
 | `SCHEDULE_GSC_SYNC_HOURS` | No | Hours between GSC syncs of a site (default `24`, `0` turns them off) |
 | `SCHEDULE_BING_SYNC_HOURS` | No | Hours between Bing syncs of a site (default `24`, `0` turns them off) |
-| `SCHEDULE_CRAWL_DAYS` | No | Days between scheduled crawls of a site (default `7`, `0` turns them off). Docker only |
-| `SCHEDULE_VITALS_DAYS` | No | Days between scheduled vitals checks of a site (default `7`, `0` turns them off). Docker only |
+| `SCHEDULE_CRAWL_DAYS` | No | Days between scheduled crawls of a site (default `7`, `0` turns them off). Each user can set their own interval in Settings > Schedule; `0` here keeps crawls off for everyone. Docker only |
+| `SCHEDULE_VITALS_DAYS` | No | Days between scheduled vitals checks of a site (default `7`, `0` turns them off). Each user can set their own interval in Settings > Schedule; `0` here keeps them off for everyone. Docker only |
+| `ALERT_WEBHOOKS_ENABLED` | No | Set to `false` to turn alert webhooks off for the instance: nothing is sent and Settings shows no webhook form. See [Alert webhooks](#alert-webhooks) |
+| `ALERT_WEBHOOK_ALLOW_PRIVATE` | No | Set to `true` to let webhooks reach private networks (10/8, 172.16/12, 192.168/16, 100.64/10, loopback, fc00::/7), for a receiver on your own network. Link-local and reserved addresses stay blocked. Default: public addresses only. See [Alert webhooks](#alert-webhooks) |
+| `SMTP_HOST` | No | Your SMTP server. With `SMTP_FROM`, turns on alert emails. See [Alert emails](#alert-emails) |
+| `SMTP_PORT` | No | SMTP port (default `587`, or `465` when `SMTP_SECURE=true`) |
+| `SMTP_SECURE` | No | `true`: TLS from the start (port 465). `false`: plain, then STARTTLS when the server offers it. Default: `true` on port 465, otherwise `false` |
+| `SMTP_USER` | No | SMTP login. Leave unset for a server that takes mail without one |
+| `SMTP_PASSWORD` | No | SMTP password or app password. Kept in the environment only: never stored, shown or logged |
+| `SMTP_FROM` | No | Sender of alert emails, e.g. `crawlseo <alerts@example.com>`. Required for email |
+| `ALERT_EMAILS_ENABLED` | No | Set to `false` to turn alert emails off for the instance: nothing is sent and Settings shows no email form. See [Alert emails](#alert-emails) |
 | `CRON_SECRET` | Vercel | Protects `/api/cron/tick`. Without it the route refuses every request |
 
 ### The crawlseo.cloud card
@@ -403,6 +616,6 @@ MIT License. See [LICENSE](LICENSE) for details.
 
 Built by [Brandson Digital](https://brandson.digital) · Created by [Mike](https://m1ke.digital)
 
-Self-hosted SEO tools should be free. Your data should be yours.
+Self-hosted SEO tools should be free and open source. Your data stays on your server.
 
 </div>

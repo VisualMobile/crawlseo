@@ -7,6 +7,15 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Avatar } from "@/components/account/avatar";
 import { DeleteAccountDialog, SignOutButton } from "@/components/account/account-actions";
 import { ConnectionsSection } from "@/components/settings/connections-section";
+import { ScheduleSection } from "@/components/settings/schedule-section";
+import { McpSection } from "@/components/settings/mcp-section";
+import { WebhookSection } from "@/components/settings/webhook-section";
+import { EmailSection } from "@/components/settings/email-section";
+import { emailStatus } from "@/lib/email/status";
+import { instanceOrigin } from "@/lib/instance-origin";
+import { mcpStatus } from "@/lib/mcp-settings";
+import { getScheduleSettings, scheduleServerInfo } from "@/lib/user-settings";
+import { webhookStatus } from "@/lib/webhooks/status";
 
 /** Granted scopes from `User.googleTokens`, which keeps them in plain text next to the encrypted tokens. */
 function grantedScopes(stored: unknown): string[] {
@@ -47,7 +56,14 @@ export default async function SettingsPage({ searchParams }: Props) {
   if (!user) redirect("/login");
 
   const connected = hasToken(user.googleTokens);
-  const keys = await apiKeyStatus(db, session.user.id);
+  const [keys, schedule, webhook, email, mcp] = await Promise.all([
+    apiKeyStatus(db, session.user.id),
+    getScheduleSettings(db, session.user.id),
+    webhookStatus(db, session.user.id),
+    emailStatus(db, session.user.id),
+    mcpStatus(db, session.user.id),
+  ]);
+  const mcpEndpoint = `${await instanceOrigin()}/mcp`;
   const registrationClosed =
     process.env.DISABLE_REGISTRATION?.trim().toLowerCase() === "true";
 
@@ -59,7 +75,7 @@ export default async function SettingsPage({ searchParams }: Props) {
     <div>
       <PageHeader
         title="Settings"
-        description="Your profile, the services crawlseo connects to, and your account."
+        description="Your profile, the services crawlseo connects to, the schedule, alert delivery, MCP access and your account."
       />
 
       <div className="space-y-10">
@@ -100,6 +116,42 @@ export default async function SettingsPage({ searchParams }: Props) {
             initialStatus={keys}
             initialOpen={initialOpen}
           />
+        </section>
+
+        <section id="schedule" aria-labelledby="schedule-heading" className="scroll-mt-6">
+          <SectionHeading
+            id="schedule-heading"
+            title="Schedule"
+            description="How often your sites are crawled and get a vitals check. GSC and Bing syncs run each day."
+          />
+          <ScheduleSection initial={{ ...schedule, server: scheduleServerInfo() }} />
+        </section>
+
+        <section id="webhook" aria-labelledby="webhook-heading" className="scroll-mt-6">
+          <SectionHeading
+            id="webhook-heading"
+            title="Alert webhook"
+            description="Send fired alerts to your own endpoint, such as n8n, Zapier or a script of yours."
+          />
+          <WebhookSection initial={webhook} />
+        </section>
+
+        <section id="email" aria-labelledby="email-heading" className="scroll-mt-6">
+          <SectionHeading
+            id="email-heading"
+            title="Email alerts"
+            description="Email fired alerts through the SMTP server this instance is set up with."
+          />
+          <EmailSection initial={email} />
+        </section>
+
+        <section id="mcp" aria-labelledby="mcp-heading" className="scroll-mt-6">
+          <SectionHeading
+            id="mcp-heading"
+            title="MCP"
+            description="Read-only access to your sites for AI agents such as Claude Code, with access keys you create here."
+          />
+          <McpSection initial={mcp} endpoint={mcpEndpoint} />
         </section>
 
         <section aria-labelledby="danger-heading">

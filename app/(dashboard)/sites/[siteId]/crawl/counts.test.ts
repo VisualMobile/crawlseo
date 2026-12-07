@@ -141,7 +141,7 @@ describe("Crawl / Audit page counts (#56)", () => {
         details: { kind: "crawl_summary", pages: [{ url: "https://quilltab.app/" }], orphans: 73 },
       },
     });
-    expect(await getCrawlPageStats(db, "c1")).toEqual({ pages: 205, avgContentScore: averageScore(205), orphans: 73 });
+    expect(await getCrawlPageStats(db, "c1")).toEqual({ pages: 205, avgContentScore: averageScore(205), orphans: 73, noindex: 0 });
     const html = await renderCrawl();
     expect(html).toMatch(/Orphans \(no inbound link\)<\/span><span[^>]*>73</);
   });
@@ -163,10 +163,72 @@ describe("Crawl / Audit page counts (#56)", () => {
     expect((await getCrawlPageStats(db, "c1")).orphans).toBe(3);
   });
 
+  it("counts noindex pages apart and leaves them out of the content average (#105)", async () => {
+    await crawlWithPages(10);
+    // Two noindex pages, one broken noindex page (a broken page still counts).
+    await db.auditPage.updateMany({
+      where: { crawlId: "c1", url: { endsWith: "/0000" } },
+      data: { indexable: false, noindexSource: "meta" },
+    });
+    await db.auditPage.updateMany({
+      where: { crawlId: "c1", url: { endsWith: "/0001" } },
+      data: { indexable: false, noindexSource: "x-robots-tag" },
+    });
+    await db.auditPage.updateMany({
+      where: { crawlId: "c1", url: { endsWith: "/0002" } },
+      data: { indexable: false, noindexSource: "meta", statusCode: 404 },
+    });
+    const stats = await getCrawlPageStats(db, "c1");
+    expect(stats.pages).toBe(10);
+    expect(stats.noindex).toBe(2);
+    // Scores 2..9 count; 0 and 1 are the noindex pages.
+    expect(stats.avgContentScore).toBe(Math.round((2 + 3 + 4 + 5 + 6 + 7 + 8 + 9) / 8));
+    const html = await renderCrawl();
+    expect(html).toMatch(/noindex \(not scored\)<\/span><span[^>]*>2</);
+    expect(html).toContain("noindex (2)");
+    expect((html.match(/>noindex<\/span>/g) ?? []).length).toBe(2);
+  });
+
   it("the overview Site checks card counts the same stored pages", async () => {
     await crawlWithPages(24, 42);
     const html = await renderOverview();
     expect(html).toContain("24 pages · 0 issues");
     expect(html).not.toContain("42 pages");
+  });
+
+  it("most pages noindex: a 100 score with no issues is not shown as healthy (#106)", async () => {
+    await crawlWithPages(10);
+    await db.crawl.update({ where: { id: "c1" }, data: { healthScore: 100 } });
+    await db.auditPage.updateMany({
+      where: { crawlId: "c1", contentScore: { lt: 8 } },
+      data: { indexable: false, noindexSource: "meta" },
+    });
+    const warning = "8 of 10 pages are noindex. If that is not intended, search engines will drop them.";
+    const link = 'href="/sites/s1/crawl?pages=noindex#crawled-pages"';
+
+    const crawl = await renderCrawl();
+    expect(crawl).toContain(warning);
+    expect(crawl).toContain(link);
+    expect(crawl).toContain("Not a healthy result");
+
+    const overview = await renderOverview();
+    expect(overview).toContain(warning);
+    expect(overview).toContain(link);
+    expect(overview).toContain("Most pages noindex");
+    expect(overview).not.toContain("100/100");
+  });
+
+  it("no warning below 80% noindex", async () => {
+    await crawlWithPages(100);
+    await db.auditPage.updateMany({ where: { crawlId: "c1", contentScore: { lt: 79 } }, data: { indexable: false } });
+    expect(await renderCrawl()).not.toContain("pages are noindex.");
+    expect(await renderOverview()).not.toContain("pages are noindex.");
+  });
+
+  it("?pages=noindex opens the table on its noindex filter", async () => {
+    await crawlWithPages(5);
+    await db.auditPage.updateMany({ where: { crawlId: "c1" }, data: { indexable: false } });
+    const html = text(renderToString(await CrawlPage({ ...params, searchParams: Promise.resolve({ pages: "noindex" }) })));
+    expect(html).toMatch(/aria-pressed="true"[^>]*>noindex/);
   });
 });

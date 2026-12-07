@@ -24,6 +24,8 @@ model User {
   sites         Site[]
   alerts        Alert[]
   apiKeys       ApiKey[]
+  accessKeys    AccessKey[]
+  settings      UserSettings?
 }
 
 model Account {
@@ -76,6 +78,42 @@ model ApiKey {
   user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, provider])
+}
+
+// ============ ACCESS KEYS (read-only API and MCP) ============
+
+// A key a user creates to read their own data through /api/v1 (lib/api-v1),
+// which the MCP server uses. Only a SHA-256 hash of the key is stored; the
+// key itself is shown once, when it is created. Revoking a key deletes it.
+model AccessKey {
+  id         String    @id @default(cuid())
+  userId     String
+  name       String
+  keyHash    String    @unique // SHA-256 of the whole key, hex
+  prefix     String    // the start of the key, to tell keys apart in Settings
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime? // updated at most once a minute
+
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ============ USER SETTINGS ============
+
+// What a user sets in Settings > Schedule and Settings > Alert webhook.
+model UserSettings {
+  userId             String   @id
+  crawlScheduleDays  Int?     // days between scheduled crawls of each site; null: the server default, 0: off
+  vitalsScheduleDays Int?     // the same for vitals checks
+  webhookUrl         String?  // encrypted (lib/encryption.ts); null: no webhook
+  webhookSecret      String?  // encrypted; signs every delivery
+  mcpEnabled         Boolean  @default(false) // Settings > MCP: access keys work only while this is on
+  alertEmailTo       String?  // Settings > Email alerts: recipients, comma-separated; null: none
+  alertEmailEnabled  Boolean  @default(false) // fired alerts are emailed only while this is on
+  updatedAt          DateTime @updatedAt
+
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // ============ SITES ============
@@ -287,7 +325,12 @@ model AuditPage {
 
   responseTimeMs  Int     @default(0)
   byteSize        Int     @default(0)
+  // False when the page is noindex: meta robots/googlebot or X-Robots-Tag (#105).
+  // Such a page is crawled and its links followed, but it is kept out of the
+  // health score and the issues.
   indexable       Boolean @default(true)
+  noindexSource   String? // "meta", "x-robots-tag" or both, comma-joined
+  xRobotsTag      String? // the X-Robots-Tag header lines as received, newline-separated
 
   crawl           Crawl   @relation(fields: [crawlId], references: [id], onDelete: Cascade)
 
@@ -401,6 +444,7 @@ enum AlertType {
   NEW_404            // New broken links detected
   VITALS_DEGRADED    // Core Web Vitals got worse
   CRAWL_ISSUES       // New crawl issues detected
+  NOINDEX_SITEWIDE   // Most fetched pages of the latest crawl are noindex
 }
 
 enum AlertChannel {
